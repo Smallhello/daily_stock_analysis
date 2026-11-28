@@ -565,6 +565,11 @@ def update_site(day, markdown, reports_dir):
 # main
 # --------------------------------------------------------------------------
 
+def beijing_now():
+    """当前北京时间（Actions 机器是 UTC，本地时区不定，统一用 UTC+8 计算）"""
+    return dt.datetime.utcnow() + dt.timedelta(hours=8)
+
+
 def main():
     ap = argparse.ArgumentParser(description="生成 A股每日复盘报告")
     ap.add_argument("--date", help="交易日 YYYY-MM-DD（默认最近交易日）")
@@ -648,7 +653,7 @@ def main():
         "trade_date": day,
         "latest_trade_date": latest,
         "backfill": backfill,
-        "generated_at": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "generated_at": beijing_now().strftime("%Y-%m-%d %H:%M:%S"),
         "indices": indices,
         "breadth": breadth,
         "zt": zt,

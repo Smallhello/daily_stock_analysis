@@ -63,6 +63,21 @@ Windows 控制台若显示乱码，先执行 `chcp 65001`。文件本身始终�
 
 所以回补出来的历史报告只有指数、量能、涨停维度，不含广度与板块；交易日前向前运行时这些都是完整的。非交易日（周末/节假日）请求会直接报错退出，而不是产出空报告。
 
+## 推送到手机（ntfy）
+
+报告生成后，GitHub Actions 会把当日摘要推送到手机（ntfy 通知，点击跳转完整报告页）。
+
+一次性配置：
+
+1. 手机装 **ntfy** App（安卓：Google Play / F-Droid，iOS：App Store）
+2. 在 App 里订阅一个**足够随机**的主题名（如 `astock-f3kq82mv1x`）——主题名就是收件地址，猜到的人就能给你发消息，别用简单词
+3. 仓库 → Settings → Secrets and variables → Actions → New repository secret：
+   - Name：`NTFY_TOPIC`，Value：第 2 步的主题名
+
+可选：`NTFY_SERVER`（自建/第三方 ntfy 服务器，默认官方 `https://ntfy.sh`）、`NTFY_TOKEN`（自建服务器的访问令牌）。变量 `NTFY_PRIORITY` 可改通知优先级（默认 high）。
+
+推送规则：只在**当天新报告**生成后推送一次；节假日定时任务空跑时静默跳过，不会重复打扰。未配置 `NTFY_TOPIC` 时该步骤只打日志，不影响流程。
+
 ## 数据口径
 
 | 指标 | 口径 |

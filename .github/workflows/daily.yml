@@ -51,3 +51,11 @@ jobs:
             git commit -m "chore: 更新复盘报告 ($(date -u +%F))"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
+
+      - name: 推送到手机
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
+          NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
+          NTFY_PRIORITY: ${{ vars.NTFY_PRIORITY }}
+        run: python scripts/notify.py
