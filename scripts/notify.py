@@ -89,51 +89,79 @@ def style_word(by_name):
     return "价值占优"
 
 
+def watchlist_lines(rows):
+    """自选股逐条摘要行（自选股是推送重点，放最前面）"""
+    lines = []
+    for r in rows:
+        name = r.get("name", "?")
+        flags = r.get("flags") or []
+        if r.get("pct") is None and r.get("close") is None:
+            lines.append("- %s 停牌/无数据" % name)
+            continue
+        pct = r.get("pct")
+        mark = "🔺" if (pct or 0) > 0 else ("🔻" if (pct or 0) < 0 else "➖")
+        strong = (
+            "涨停" in flags
+            or "跌停" in flags
+            or (pct is not None and (pct >= 5 or pct <= -5))
+        )
+        seg = "- "
+        if strong:
+            seg += "**"
+        seg += name
+        if strong:
+            seg += "**"
+        if pct is not None:
+            seg += " %s%+.2f%%" % (mark, pct)
+        if r.get("pct5d") is not None:
+            seg += "（5日%+.1f%%）" % r["pct5d"]
+        if flags:
+            seg += " " + "·".join(flags)
+        lines.append(seg)
+    return lines
+
+
 def build_message(state):
-    """(title, body_markdown, click_url) 摘要"""
+    """(title, body_markdown, click_url)：自选股优先 + 一行市场背景 + 报告链接"""
     day = state.get("trade_date", "")
     mmdd = day[5:]
     by_name = {r["name"]: r for r in state.get("indices") or []}
+    b = state.get("breadth")
+    turn = state.get("turnover") or {}
 
-    line1 = []
-    for name in ("上证指数", "创业板指", "科创50"):
+    # 市场背景压缩成一行
+    mkt = []
+    for name, short in (("上证指数", "上证"), ("创业板指", "创业板"), ("科创50", "科创50")):
         r = by_name.get(name)
         if r and r.get("pct") is not None:
-            line1.append(
-                "%s %s%+.2f%%" % (name.replace("指数", ""), "📈" if r["pct"] >= 0 else "📉", r["pct"])
-            )
-    line2 = []
-    turn = state.get("turnover") or {}
+            mkt.append("%s%+.2f%%" % (short, r["pct"]))
     if turn.get("amount"):
         seg = "成交 %s" % fmt_amount(turn["amount"])
         if turn.get("pct") is not None:
             seg += "(%+.1f%%)" % turn["pct"]
-        line2.append(seg)
-    b = state.get("breadth")
+        mkt.append(seg)
     if b:
-        line2.append("涨/跌 %d/%d" % (b["up"], b["down"]))
-        line2.append("涨停 %d/跌停 %d" % (b["limit_up"], b["limit_down"]))
+        mkt.append("涨/跌 %d/%d" % (b["up"], b["down"]))
+        mkt.append("情绪：%s" % mood_word(b))
     elif state.get("zt") and state["zt"].get("count"):
-        line2.append("涨停 %d" % state["zt"]["count"])
-
-    line3 = []
-    if b:
-        line3.append("情绪：%s" % mood_word(b))
+        mkt.append("涨停 %d" % state["zt"]["count"])
     if turn.get("pct") is not None:
-        line3.append("量能：%s" % ("放量" if turn["pct"] >= 5 else "缩量" if turn["pct"] <= -5 else "持平"))
-    line3.append("风格：%s" % style_word(by_name))
+        mkt.append("量能：%s" % ("放量" if turn["pct"] >= 5 else "缩量" if turn["pct"] <= -5 else "持平"))
+    mkt.append("风格：%s" % style_word(by_name))
 
     url = "%s/reports/%s.html" % (SITE_BASE, day)
     title = "A股复盘 %s%s" % (mmdd, ("｜%s" % mood_word(b)) if b else "")
-    body = "\n".join(
-        x for x in [
-            " ".join(line1) if line1 else "指数数据缺失",
-            "｜".join(line2) if line2 else "",
-            "｜".join(line3) if line3 else "",
-            "",
-            "[%s 完整报告](%s)" % (day, url),
-        ] if x
-    )
+
+    parts = []
+    wl = state.get("watchlist") or []
+    if wl:
+        parts.append("**📌 自选股（%d 只）**" % len(wl))
+        parts.extend(watchlist_lines(wl))
+        parts.append("")
+    parts.append("市场：" + "｜".join(x for x in mkt if x))
+    parts.append("")
+    parts.append("[%s 完整报告](%s)" % (day, url))
+    body = "\n".join(parts).strip()
     return title, body, url
 
 

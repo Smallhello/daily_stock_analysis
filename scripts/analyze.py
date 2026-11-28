@@ -50,6 +50,7 @@ INDEX_SECIDS = [
 TURNOVER_SECIDS = [("1.000001", "沪市"), ("0.399001", "深市")]
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+WATCHLIST_PATH = os.path.join(ROOT, "watchlist.json")
 
 
 def log(msg):
@@ -373,10 +374,142 @@ def volume_tag(turn_now, turn_prev):
 
 
 # --------------------------------------------------------------------------
+# 自选股
+# --------------------------------------------------------------------------
+
+def num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def load_watchlist():
+    """读取根目录 watchlist.json（用户可编辑的自选股列表）"""
+    if not os.path.exists(WATCHLIST_PATH):
+        return []
+    try:
+        with open(WATCHLIST_PATH, "r", encoding="utf-8") as f:
+            return json.load(f).get("stocks") or []
+    except (ValueError, OSError) as exc:
+        log("watchlist.json 解析失败（忽略自选股）: %s" % exc)
+        return []
+
+
+def fetch_stock_klines(secid, lmt=10):
+    """个股日 K 线（收盘价 + 成交额），用于涨跌幅/5日累计/量比计算"""
+    url = (
+        "https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=%s"
+        "&fields1=f1,f2,f3,f7&fields2=f51,f52,f53,f54,f55,f56,f57"
+        "&klt=101&fqt=1&end=20500101&lmt=%d" % (secid, lmt)
+    )
+    rows = []
+    for line in http_json(url)["data"].get("klines") or []:
+        parts = line.split(",")
+        if len(parts) >= 7:
+            try:
+                rows.append({"date": parts[0], "close": float(parts[2]), "amount": float(parts[6])})
+            except ValueError:
+                continue
+    return rows
+
+
+def fetch_watchlist_quotes(stocks):
+    """实时快照（一次请求全部自选股，仅最新交易日有效），主要补换手率"""
+    secids = ",".join(s["secid"] for s in stocks)
+    url = (
+        "https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&secids=%s"
+        "&fields=f2,f3,f4,f6,f8,f12" % secids
+    )
+    return {item.get("f12"): item for item in http_json(url)["data"]["diff"]}
+
+
+def stock_flags(code, pct, vol_ratio, close):
+    """规则化标注：涨跌停（创业板/科创板 20%、主板 10%，近似不识别 ST）、大涨大跌、放量缩量"""
+    flags = []
+    if close is None:
+        return ["停牌"]
+    lim = 20.0 if code[:2] in ("30", "68") else 10.0
+    if pct is not None:
+        if pct >= lim * 0.995:
+            flags.append("涨停")
+        elif pct <= -lim * 0.995:
+            flags.append("跌停")
+        elif pct >= 5:
+            flags.append("大涨")
+        elif pct <= -5:
+            flags.append("大跌")
+    if vol_ratio is not None:
+        if vol_ratio >= 1.5:
+            flags.append("放量")
+        elif vol_ratio <= 0.5:
+            flags.append("缩量")
+    return flags
+
+
+def fetch_watchlist(stocks, day, backfill):
+    """组装自选股数据：K 线为主（支持回补），最新交易日叠加实时快照换手率"""
+    rows_out = []
+    if not stocks:
+        return rows_out
+    quotes = {}
+    if not backfill:
+        try:
+            quotes = fetch_watchlist_quotes(stocks)
+        except Exception as exc:
+            log("自选股快照获取失败（改用 K 线）: %s" % exc)
+
+    for s in stocks:
+        secid = s["secid"]
+        code = secid.split(".")[1]
+        row = {
+            "name": s.get("name") or code,
+            "code": code,
+            "close": None, "pct": None, "chg": None, "amount": None,
+            "turnover": None, "pct5d": None, "vol_ratio": None,
+            "flags": [],
+        }
+        try:
+            klines = fetch_stock_klines(secid)
+        except Exception as exc:
+            log("自选股 K 线失败 %s(%s): %s" % (row["name"], code, exc))
+            klines = []
+
+        idx = next((i for i, r in enumerate(klines) if r["date"] == day), None)
+        if idx is not None:
+            row["close"] = klines[idx]["close"]
+            row["amount"] = klines[idx]["amount"]
+            if idx > 0:
+                pc = klines[idx - 1]["close"]
+                row["pct"] = round((klines[idx]["close"] / pc - 1) * 100, 2)
+                row["chg"] = round(klines[idx]["close"] - pc, 2)
+            prev5 = klines[max(0, idx - 5):idx]
+            if len(prev5) == 5 and prev5[0]["close"]:
+                row["pct5d"] = round((klines[idx]["close"] / prev5[0]["close"] - 1) * 100, 2)
+                avg = sum(p["amount"] for p in prev5) / 5.0
+                if avg:
+                    row["vol_ratio"] = round(klines[idx]["amount"] / avg, 2)
+
+        # 最新交易日用实时快照覆盖（含换手率，与收盘口径一致）
+        if not backfill:
+            q = quotes.get(code)
+            if q is not None and num(q.get("f2")) is not None:
+                row["close"] = num(q.get("f2"))
+                row["pct"] = num(q.get("f3"))
+                row["chg"] = num(q.get("f4"))
+                row["amount"] = num(q.get("f6"))
+                row["turnover"] = num(q.get("f8"))
+
+        row["flags"] = stock_flags(code, row["pct"], row["vol_ratio"], row["close"])
+        rows_out.append(row)
+    return rows_out
+
+
+# --------------------------------------------------------------------------
 # 报告渲染
 # --------------------------------------------------------------------------
 
-DISCIPLINE_BLOCK = """## 五、纪律检查（《炒股的智慧》框架）
+DISCIPLINE_BLOCK = """## 六、纪律检查（《炒股的智慧》框架）
 
 | 检查项 | 问自己 | 通过标准 |
 |---|---|---|
@@ -431,9 +564,38 @@ def build_markdown(state):
         )
     add("")
 
-    # 二、量能与广度
+    # 二、自选股
+    wl = state.get("watchlist") or []
+    add("## 二、自选股（%d 只）" % len(wl))
+    add("")
+    if wl:
+        add("| 股票 | 收盘 | 涨跌幅 | 5日累计 | 成交额 | 换手 | 提示 |")
+        add("|---|---|---|---|---|---|---|")
+        for r in wl:
+            add(
+                "| %s %s | %s | %s | %s | %s | %s | %s |"
+                % (
+                    r["name"],
+                    r["code"],
+                    ("%.2f" % r["close"]) if r.get("close") is not None else "—",
+                    fmt_pct(r.get("pct")),
+                    fmt_pct(r.get("pct5d")),
+                    fmt_amount(r.get("amount")),
+                    ("%.2f%%" % r["turnover"]) if r.get("turnover") is not None else "—",
+                    "｜".join(r["flags"]) if r["flags"] else "—",
+                )
+            )
+        add("")
+        add("> 提示为规则化标注：涨/跌停按 20%（创业板/科创板）与 10%（主板）阈值近似（不识别 ST 的 5% 特例）；"
+            "放量/缩量按当日成交额相对前 5 日均量 1.5×/0.5× 判定。仅为数据标注，不构成投资建议。")
+        add("")
+    else:
+        add("> 未配置自选股（watchlist.json 为空或缺失）。")
+        add("")
+
+    # 三、量能与广度
     turn = state["turnover"]
-    add("## 二、量能与市场广度")
+    add("## 三、量能与市场广度")
     add("")
     add("| 指标 | 数值 |")
     add("|---|---|")
@@ -466,8 +628,8 @@ def build_markdown(state):
     add("**风格判断：%s** —— %s。" % (style_name, style_detail))
     add("")
 
-    # 三、板块
-    add("## 三、板块结构（行业）")
+    # 四、板块
+    add("## 四、板块结构（行业）")
     add("")
     if not sectors:
         add("> 行业板块接口只返回**最新交易日**数据，不支持历史回补。该日板块结构请以当日实时报告为准。")
@@ -488,8 +650,8 @@ def build_markdown(state):
             add("| %s | %s | %s / %s |" % (r["name"], fmt_pct(r["pct"]), r["up"], r["down"]))
         add("")
 
-    # 四、结构解读（规则化，不是预测）
-    add("## 四、结构解读")
+    # 五、结构解读（规则化，不是预测）
+    add("## 五、结构解读")
     add("")
     if sectors:
         top = sectors["top"][0] if sectors["top"] else None
@@ -509,7 +671,7 @@ def build_markdown(state):
 
     add(DISCIPLINE_BLOCK.strip())
     add("")
-    add("## 六、数据说明")
+    add("## 七、数据说明")
     add("")
     if state.get("backfill"):
         add("- **回补模式**：指数与成交额来自日 K 线历史；涨跌家数/行业板块接口无历史数据，已标注为不可得")
@@ -517,6 +679,7 @@ def build_markdown(state):
         add("- 行情数据：东方财富公开行情接口，交易日 %s 收盘快照" % day)
     add("- 涨跌家数：涨跌分布接口分箱汇总（bin ±11 分别为涨停/跌停家数）")
     add("- 成交额：沪市 + 深市成交额合计，环比基于近 6 个交易日 K 线")
+    add("- 自选股：涨跌幅/5日累计/量比由日 K 线计算，最新交易日叠加实时快照换手率；标注规则见报告第二节")
     add("- 脚本：`scripts/analyze.py`，自动化运行于 GitHub Actions")
     add("")
     add(DISCLAIMER)
@@ -615,6 +778,10 @@ def main():
 
     log("拉取成交额历史...")
     hist = fetch_turnover_history()
+
+    log("拉取自选股行情...")
+    wl_stocks = load_watchlist()
+    watchlist = fetch_watchlist(wl_stocks, day, backfill)
     # 当日两市成交额
     amounts_today = []
     for label, rows in hist.items():
@@ -659,6 +826,7 @@ def main():
         "zt": zt,
         "sectors": sectors,
         "turnover": turnover,
+        "watchlist": watchlist,
     }
 
     markdown = build_markdown(state)

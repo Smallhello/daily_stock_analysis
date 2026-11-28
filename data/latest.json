@@ -2,7 +2,7 @@
   "trade_date": "2026-11-27",
   "latest_trade_date": "2026-11-27",
   "backfill": false,
-  "generated_at": "2026-11-28 17:26:13",
+  "generated_at": "2026-11-28 20:30:55",
   "indices": [
     {
       "code": "000001",
@@ -664,5 +664,161 @@
     "amount": 1999794449318.88,
     "prev_amount": 1317377170694.6401,
     "pct": 51.80120726279232
-  }
+  },
+  "watchlist": [
+    {
+      "name": "长安汽车",
+      "code": "000625",
+      "close": 6.48,
+      "pct": 3.35,
+      "chg": 0.21,
+      "amount": 415016544.39,
+      "turnover": 0.79,
+      "pct5d": -5.12,
+      "vol_ratio": 1.23,
+      "flags": []
+    },
+    {
+      "name": "江特电机",
+      "code": "002176",
+      "close": 6.86,
+      "pct": 6.19,
+      "chg": 0.4,
+      "amount": 353672810.12,
+      "turnover": 3.12,
+      "pct5d": 5.38,
+      "vol_ratio": 1.69,
+      "flags": [
+        "大涨",
+        "放量"
+      ]
+    },
+    {
+      "name": "中兴通讯",
+      "code": "000063",
+      "close": 27.35,
+      "pct": 6.59,
+      "chg": 1.69,
+      "amount": 2755105081.3,
+      "turnover": 2.57,
+      "pct5d": 3.99,
+      "vol_ratio": 1.79,
+      "flags": [
+        "大涨",
+        "放量"
+      ]
+    },
+    {
+      "name": "中直股份",
+      "code": "600038",
+      "close": 25.1,
+      "pct": 5.91,
+      "chg": 1.4,
+      "amount": 205235851.0,
+      "turnover": 1.25,
+      "pct5d": 4.71,
+      "vol_ratio": 1.41,
+      "flags": [
+        "大涨"
+      ]
+    },
+    {
+      "name": "阳光电源",
+      "code": "300274",
+      "close": 77.26,
+      "pct": 9.28,
+      "chg": 6.56,
+      "amount": 5441992672.52,
+      "turnover": 4.62,
+      "pct5d": 9.73,
+      "vol_ratio": 1.39,
+      "flags": [
+        "大涨"
+      ]
+    },
+    {
+      "name": "美锦能源",
+      "code": "000723",
+      "close": 2.89,
+      "pct": 3.58,
+      "chg": 0.1,
+      "amount": 155077814.58,
+      "turnover": 1.25,
+      "pct5d": 0.0,
+      "vol_ratio": 1.27,
+      "flags": []
+    },
+    {
+      "name": "粤芯半导体",
+      "code": "301660",
+      "close": 32.26,
+      "pct": 20.01,
+      "chg": 5.38,
+      "amount": 2829471176.02,
+      "turnover": 38.89,
+      "pct5d": 5.39,
+      "vol_ratio": 1.23,
+      "flags": [
+        "涨停"
+      ]
+    },
+    {
+      "name": "明阳智能",
+      "code": "601615",
+      "close": 7.09,
+      "pct": 6.3,
+      "chg": 0.42,
+      "amount": 353162482.0,
+      "turnover": 2.27,
+      "pct5d": -0.42,
+      "vol_ratio": 1.31,
+      "flags": [
+        "大涨"
+      ]
+    },
+    {
+      "name": "华润新能",
+      "code": "001248",
+      "close": 10.02,
+      "pct": 4.38,
+      "chg": 0.42,
+      "amount": 428547098.73,
+      "turnover": 4.09,
+      "pct5d": 0.5,
+      "vol_ratio": 1.63,
+      "flags": [
+        "放量"
+      ]
+    },
+    {
+      "name": "中金公司",
+      "code": "601995",
+      "close": 26.57,
+      "pct": 6.24,
+      "chg": 1.56,
+      "amount": 1721979791.0,
+      "turnover": 1.62,
+      "pct5d": -1.81,
+      "vol_ratio": 1.77,
+      "flags": [
+        "大涨",
+        "放量"
+      ]
+    },
+    {
+      "name": "恒生电子",
+      "code": "600570",
+      "close": 20.05,
+      "pct": 9.03,
+      "chg": 1.66,
+      "amount": 772710912.0,
+      "turnover": 2.11,
+      "pct5d": 1.57,
+      "vol_ratio": 1.87,
+      "flags": [
+        "大涨",
+        "放量"
+      ]
+    }
+  ]
 }
