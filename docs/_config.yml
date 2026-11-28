@@ -1,0 +1,4 @@
+theme: jekyll-theme-cayman
+title: 每日 A股复盘
+description: 自动生成的 A股每交易日复盘报告 · 数据来自东方财富公开接口
+markdown: kramdown
