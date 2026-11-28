@@ -1,30 +1,29 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""推送当日复盘摘要到手机（ntfy）。
+"""推送当日复盘摘要到手机。支持三个渠道，配置了哪个 secret 就走哪个（可多个并存）：
 
-工作方式：
-  - 读取 data/latest.json 构建紧凑摘要（ntfy JSON 发布，完整支持中文/Markdown）
+  Server酱（微信，推荐）   secret: SERVERCHAN_SENDKEY   https://sct.ftqq.com 微信扫码获取
+  PushPlus（微信）         secret: PUSHPLUS_TOKEN      https://www.pushplus.plus 微信关注公众号获取
+  ntfy（App 推送）         secret: NTFY_TOPIC          主题名即收件地址，需足够随机
+                           可选 NTFY_SERVER / NTFY_TOKEN / NTFY_PRIORITY
+
+行为约定：
+  - 读取 data/latest.json 构建紧凑摘要，消息正文为 Markdown
   - 仅当报告是**今天（UTC+8）新生成**时才推送 —— 定时任务在节假日重复触发时
     会静默跳过，不会重复打扰
-  - 点击通知跳转到 GitHub Pages 的完整报告页
-
-环境变量（均可选，未配置就静默跳过，不报错）：
-  NTFY_TOPIC     订阅主题，**必须足够随机**（主题名=收件箱地址，猜到就能给你发消息）
-  NTFY_SERVER    ntfy 服务器，默认 https://ntfy.sh（被墙可自建后改这里）
-  NTFY_TOKEN     访问令牌（使用 access-control 的自建服务器时才需要）
-  NTFY_PRIORITY  优先级，默认 high；可选 min/low/default/high/urgent 或 1-5
+  - 未配置任何渠道时静默跳过（exit 0），不影响 Actions 流程
 """
 
 import datetime as dt
 import json
 import os
 import sys
+from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 UA = "daily-stock-analysis-notify"
-DEFAULT_SERVER = "https://ntfy.sh"
 SITE_BASE = "https://smallhello.github.io/daily_stock_analysis"
 
 
@@ -54,60 +53,6 @@ def load_state():
         return None
     with open(path, "r", encoding="utf-8") as f:
         return json.load(f)
-
-
-def pick(indices, names):
-    for r in indices:
-        if r["name"] in names:
-            yield r
-
-
-def build_message(state):
-    """(title, body) 摘要：3 个代表指数 + 成交/广度 + 情绪/风格 + 报告链接"""
-    day = state.get("trade_date", "")
-    mmdd = day[5:].replace("-", "-")
-    by_name = {r["name"]: r for r in state.get("indices") or []}
-
-    line1 = []
-    for name in ("上证指数", "创业板指", "科创50"):
-        r = by_name.get(name)
-        if r and r.get("pct") is not None:
-            line1.append("%s %s%+.2f%%" % (name.replace("指数", ""), "📈" if r["pct"] >= 0 else "📉", r["pct"]))
-    line2 = []
-    turn = state.get("turnover") or {}
-    if turn.get("amount"):
-        seg = "成交 %s" % fmt_amount(turn["amount"])
-        if turn.get("pct") is not None:
-            seg += "(%+.1f%%)" % turn["pct"]
-        line2.append(seg)
-    b = state.get("breadth")
-    if b:
-        line2.append("涨/跌 %d/%d" % (b["up"], b["down"]))
-        line2.append("涨停 %d/跌停 %d" % (b["limit_up"], b["limit_down"]))
-    elif state.get("zt") and state["zt"].get("count"):
-        line2.append("涨停 %d" % state["zt"]["count"])
-
-    line3 = []
-    if b:
-        line3.append("情绪：%s" % mood_word(b))
-    if turn.get("pct") is not None:
-        line3.append("量能：%s" % ("放量" if turn["pct"] >= 5 else "缩量" if turn["pct"] <= -5 else "持平"))
-    line3.append("风格：%s" % style_word(by_name))
-
-    url = "%s/reports/%s.html" % (SITE_BASE, day)
-    title = "A股复盘 %s%s" % (mmdd, ("｜%s" % mood_word(b)) if b else "")
-    body = "\n".join(
-        [
-            " ".join(line1) if line1 else "指数数据缺失",
-            "｜".join(line2) if line2 else "",
-            "｜".join(line3) if line3 else "",
-            "",
-            "[%s 完整报告](%s)" % (day, url),
-        ]
-    )
-    # 去掉空行段
-    body = "\n".join(x for x in body.split("\n") if x).strip()
-    return title, body, url
 
 
 def mood_word(b):
@@ -144,6 +89,87 @@ def style_word(by_name):
     return "价值占优"
 
 
+def build_message(state):
+    """(title, body_markdown, click_url) 摘要"""
+    day = state.get("trade_date", "")
+    mmdd = day[5:]
+    by_name = {r["name"]: r for r in state.get("indices") or []}
+
+    line1 = []
+    for name in ("上证指数", "创业板指", "科创50"):
+        r = by_name.get(name)
+        if r and r.get("pct") is not None:
+            line1.append(
+                "%s %s%+.2f%%" % (name.replace("指数", ""), "📈" if r["pct"] >= 0 else "📉", r["pct"])
+            )
+    line2 = []
+    turn = state.get("turnover") or {}
+    if turn.get("amount"):
+        seg = "成交 %s" % fmt_amount(turn["amount"])
+        if turn.get("pct") is not None:
+            seg += "(%+.1f%%)" % turn["pct"]
+        line2.append(seg)
+    b = state.get("breadth")
+    if b:
+        line2.append("涨/跌 %d/%d" % (b["up"], b["down"]))
+        line2.append("涨停 %d/跌停 %d" % (b["limit_up"], b["limit_down"]))
+    elif state.get("zt") and state["zt"].get("count"):
+        line2.append("涨停 %d" % state["zt"]["count"])
+
+    line3 = []
+    if b:
+        line3.append("情绪：%s" % mood_word(b))
+    if turn.get("pct") is not None:
+        line3.append("量能：%s" % ("放量" if turn["pct"] >= 5 else "缩量" if turn["pct"] <= -5 else "持平"))
+    line3.append("风格：%s" % style_word(by_name))
+
+    url = "%s/reports/%s.html" % (SITE_BASE, day)
+    title = "A股复盘 %s%s" % (mmdd, ("｜%s" % mood_word(b)) if b else "")
+    body = "\n".join(
+        x for x in [
+            " ".join(line1) if line1 else "指数数据缺失",
+            "｜".join(line2) if line2 else "",
+            "｜".join(line3) if line3 else "",
+            "",
+            "[%s 完整报告](%s)" % (day, url),
+        ] if x
+    )
+    return title, body, url
+
+
+# --------------------------------------------------------------------------
+# 各渠道发送函数，返回 (ok: bool, detail: str)
+# --------------------------------------------------------------------------
+
+def send_serverchan(key, title, body):
+    """Server酱 Turbo：POST https://sctapi.ftqq.com/<SENDKEY>.send"""
+    url = "https://sctapi.ftqq.com/%s.send" % key
+    data = urlencode({"title": title, "desp": body}).encode("utf-8")
+    req = Request(url, data=data, headers={"User-Agent": UA, "Content-Type": "application/x-www-form-urlencoded"}, method="POST")
+    with urlopen(req, timeout=20) as resp:
+        out = json.loads(resp.read().decode("utf-8", "replace"))
+    if out.get("code") == 0:
+        return True, "pushid=%s" % out.get("pushid")
+    return False, "code=%s %s" % (out.get("code"), out.get("message"))
+
+
+def send_pushplus(token, title, body):
+    """PushPlus：POST https://www.pushplus.plus/send（JSON）"""
+    url = "https://www.pushplus.plus/send"
+    payload = {"token": token, "title": title, "content": body, "template": "markdown"}
+    req = Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"User-Agent": UA, "Content-Type": "application/json"},
+        method="POST",
+    )
+    with urlopen(req, timeout=20) as resp:
+        out = json.loads(resp.read().decode("utf-8", "replace"))
+    if out.get("code") == 200:
+        return True, "code=200"
+    return False, "code=%s %s" % (out.get("code"), out.get("msg"))
+
+
 def parse_priority(raw):
     """ntfy JSON 发布模式要求 priority 为整数；'high'/'urgent' 等映射为 1-5。"""
     table = {"min": 1, "low": 2, "default": 3, "high": 4, "urgent": 5}
@@ -156,12 +182,33 @@ def parse_priority(raw):
         return 4
 
 
-def main():
-    topic = os.environ.get("NTFY_TOPIC", "").strip()
-    if not topic:
-        log("未配置 NTFY_TOPIC（仓库 Secrets），跳过推送")
-        return 0
+def send_ntfy(topic, title, body, url):
+    """ntfy：POST JSON 到根路径，完整支持中文"""
+    server = os.environ.get("NTFY_SERVER", "https://ntfy.sh").rstrip("/")
+    payload = {
+        "topic": topic,
+        "title": title,
+        "message": body,
+        "priority": parse_priority(os.environ.get("NTFY_PRIORITY", "high")),
+        "tags": ["chart_with_upwards_trend"],
+        "markdown": True,
+        "click": url,
+    }
+    headers = {"User-Agent": UA, "Content-Type": "application/json"}
+    token = os.environ.get("NTFY_TOKEN", "").strip()
+    if token:
+        headers["Authorization"] = "Bearer %s" % token
+    req = Request(server + "/", data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
+    with urlopen(req, timeout=20) as resp:
+        out = json.loads(resp.read().decode("utf-8", "replace"))
+    return True, "id=%s" % out.get("id")
 
+
+# --------------------------------------------------------------------------
+# main
+# --------------------------------------------------------------------------
+
+def main():
     state = load_state()
     if not state:
         log("缺少 data/latest.json，跳过推送")
@@ -179,30 +226,37 @@ def main():
         return 0
 
     title, body, url = build_message(state)
-    server = os.environ.get("NTFY_SERVER", DEFAULT_SERVER).rstrip("/")
-    payload = {
-        "topic": topic,
-        "title": title,
-        "message": body,
-        "priority": parse_priority(os.environ.get("NTFY_PRIORITY", "high")),
-        "tags": ["chart_with_upwards_trend"],
-        "markdown": True,
-        "click": url,
-    }
-    headers = {"User-Agent": UA, "Content-Type": "application/json"}
-    token = os.environ.get("NTFY_TOKEN", "").strip()
-    if token:
-        headers["Authorization"] = "Bearer %s" % token
 
-    req = Request(server + "/", data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
-    try:
-        with urlopen(req, timeout=20) as resp:
-            out = json.loads(resp.read().decode("utf-8", "replace"))
-        log("已推送: id=%s title=%s" % (out.get("id"), title))
+    channels = []
+    sc_key = os.environ.get("SERVERCHAN_SENDKEY", "").strip()
+    pp_token = os.environ.get("PUSHPLUS_TOKEN", "").strip()
+    ntfy_topic = os.environ.get("NTFY_TOPIC", "").strip()
+    if sc_key:
+        channels.append(("Server酱", lambda: send_serverchan(sc_key, title, body)))
+    if pp_token:
+        channels.append(("PushPlus", lambda: send_pushplus(pp_token, title, body)))
+    if ntfy_topic:
+        channels.append(("ntfy", lambda: send_ntfy(ntfy_topic, title, body, url)))
+
+    if not channels:
+        log("未配置任何推送渠道（SERVERCHAN_SENDKEY / PUSHPLUS_TOKEN / NTFY_TOPIC），跳过")
         return 0
-    except Exception as exc:
-        log("推送失败: %s" % exc)
+
+    log("推送: %s | %s" % (title, " + ".join(name for name, _ in channels)))
+    results = []
+    for name, fn in channels:
+        try:
+            ok, detail = fn()
+            results.append((name, ok, detail))
+        except Exception as exc:
+            results.append((name, False, str(exc)))
+        log("%s: %s (%s)" % (name, "成功" if results[-1][1] else "失败", results[-1][2]))
+
+    ok_any = any(ok for _, ok, _ in results)
+    if not ok_any:
+        log("所有渠道均推送失败")
         return 1
+    return 0
 
 
 if __name__ == "__main__":

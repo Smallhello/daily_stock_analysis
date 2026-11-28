@@ -63,20 +63,26 @@ Windows 控制台若显示乱码，先执行 `chcp 65001`。文件本身始终�
 
 所以回补出来的历史报告只有指数、量能、涨停维度，不含广度与板块；交易日前向前运行时这些都是完整的。非交易日（周末/节假日）请求会直接报错退出，而不是产出空报告。
 
-## 推送到手机（ntfy）
+## 推送到手机（微信推送，国内网络友好）
 
-报告生成后，GitHub Actions 会把当日摘要推送到手机（ntfy 通知，点击跳转完整报告页）。
+报告生成后，GitHub Actions 会把当日摘要推送到手机（微信消息，点击链接跳转完整报告页）。
 
-一次性配置：
+**推荐：Server酱**（微信扫码即用，免费额度 5 条/天，足够）
 
-1. 手机装 **ntfy** App（安卓：Google Play / F-Droid，iOS：App Store）
-2. 在 App 里订阅一个**足够随机**的主题名（如 `astock-f3kq82mv1x`）——主题名就是收件地址，猜到的人就能给你发消息，别用简单词
+1. 打开 https://sct.ftqq.com/ → 微信扫码登录 → 关注「方糖」服务号
+2. 首页复制你的 **SendKey**（形如 `SCT123456xxxxxxxx`）
 3. 仓库 → Settings → Secrets and variables → Actions → New repository secret：
-   - Name：`NTFY_TOPIC`，Value：第 2 步的主题名
+   - Name：`SERVERCHAN_SENDKEY`，Value：SendKey
 
-可选：`NTFY_SERVER`（自建/第三方 ntfy 服务器，默认官方 `https://ntfy.sh`）、`NTFY_TOKEN`（自建服务器的访问令牌）。变量 `NTFY_PRIORITY` 可改通知优先级（默认 high）。
+**备选：PushPlus**（免费额度更宽松）
 
-推送规则：只在**当天新报告**生成后推送一次；节假日定时任务空跑时静默跳过，不会重复打扰。未配置 `NTFY_TOPIC` 时该步骤只打日志，不影响流程。
+1. 微信关注公众号「pushplus」，打开 https://www.pushplus.plus/ 用微信登录
+2. 首页复制你的 **Token**
+3. 添加 secret：Name `PUSHPLUS_TOKEN`，Value 为 Token
+
+两者配一个即可；都配置了就都推一份。之前配置过的 `NTFY_TOPIC`（ntfy 渠道）继续有效，可并存。
+
+推送规则：只在**当天新报告**生成后推送一次；节假日定时任务空跑时静默跳过，不会重复打扰。未配置任何渠道时该步骤只打日志，不影响流程。
 
 ## 数据口径
 
